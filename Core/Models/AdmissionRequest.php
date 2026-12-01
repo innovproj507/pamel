@@ -275,15 +275,28 @@ class AdmissionRequest extends Model
 
     public function updateStatus($id, $status, $notes = null)
     {
-        return $this->db->update(
-            $this->table,
+        $ahora = date('Y-m-d H:i:s');
+
+        // La fecha de aprobación se fija la primera vez que pasa a
+        // «approved» (volver a guardar el mismo estado no la mueve) y se
+        // borra si la solicitud sale de ese estado.
+        return $this->db->query(
+            "UPDATE {$this->table}
+                SET status = :status,
+                    notes = :notes,
+                    updated_at = :ahora,
+                    approved_at = CASE WHEN :status2 = 'approved'
+                                       THEN COALESCE(approved_at, :ahora2)
+                                       ELSE NULL END
+              WHERE id = :id",
             [
-                'status' => $status,
-                'notes' => $notes,
-                'updated_at' => date('Y-m-d H:i:s')
-            ],
-            'id = :id',
-            ['id' => $id]
+                'status'  => $status,
+                'status2' => $status,
+                'notes'   => $notes,
+                'ahora'   => $ahora,
+                'ahora2'  => $ahora,
+                'id'      => (int) $id,
+            ]
         );
     }
 

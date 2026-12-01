@@ -516,17 +516,23 @@ class WordGenerator
             $tp->setValue('email',            $data['email']            ?? '');
             $tp->setValue('phone',            $data['phone']            ?? '');
             $tp->setValue('address',          $data['address']          ?? '');
-            $tp->setValue('date',             date('d/m/Y'));
             $tp->setValue('current_date',     date('d/m/Y'));
             $tp->setValue('terms_consent',    '☑ Doy mi consentimiento y acepto los términos.');
 
-            // Estado y fecha de la solicitud (recuadro "Para Uso de Oficina" del
-            // F-46). Una solicitud recién enviada aún no tiene fila guardada
-            // con estado: se presenta como pendiente y con la fecha de hoy.
+            // Fecha de la solicitud: la del recuadro de la firma del cliente.
+            // Una solicitud recién enviada aún no tiene fila guardada, así
+            // que se usa la de hoy.
             $estado = (string) ($data['status'] ?? 'pending');
             $creada = !empty($data['created_at']) ? strtotime((string) $data['created_at']) : false;
-            $tp->setValue('request_status', self::etiquetaDeEstado($estado));
-            $tp->setValue('request_date',   date('d/m/Y', $creada ?: time()));
+            $tp->setValue('date', date('d/m/Y', $creada ?: time()));
+
+            // Fecha de aprobación (recuadro de oficina): sólo si está
+            // aprobada; en cualquier otro estado el espacio queda en blanco.
+            $aprobada = !empty($data['approved_at']) ? strtotime((string) $data['approved_at']) : false;
+            $tp->setValue(
+                'approval_date',
+                $estado === 'approved' && $aprobada ? date('d/m/Y', $aprobada) : ''
+            );
 
             /*
                 ── Casillas de curso ──────────────────────────────────────
@@ -588,18 +594,6 @@ class WordGenerator
         }
 
         return self::generateAdmissionFromScratch($data);
-    }
-
-    /** Estado de la solicitud como se imprime en el F-46 (inglés / español). */
-    private static function etiquetaDeEstado(string $estado): string
-    {
-        return [
-            'pending'             => 'Pending / Pendiente',
-            'reviewed'            => 'In review / En revisión',
-            'pending_requirement' => 'Pending requirement / Pendiente de requisito',
-            'approved'            => 'Approved / Aprobada',
-            'rejected'            => 'Not approved / No aprobada',
-        ][$estado] ?? $estado;
     }
 
     /**
@@ -685,7 +679,7 @@ class WordGenerator
         $ancho = (int) round($alto * $info[0] / $info[1]);
         $rid   = 'rIdFirmaAprobacion';
 
-        $parrafo = '<w:p><w:r><w:drawing>'
+        $parrafo = '<w:p><w:pPr><w:jc w:val="center"/></w:pPr><w:r><w:drawing>'
             . '<wp:inline xmlns:wp="http://schemas.openxmlformats.org/drawingml/2006/wordprocessingDrawing" distT="0" distB="0" distL="0" distR="0">'
             . '<wp:extent cx="' . $ancho . '" cy="' . $alto . '"/>'
             . '<wp:docPr id="9001" name="Firma de aprobación"/>'
