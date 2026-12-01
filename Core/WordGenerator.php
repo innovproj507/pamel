@@ -580,6 +580,7 @@ class WordGenerator
                 $filepath = sys_get_temp_dir() . DIRECTORY_SEPARATOR . $filename;
                 $tp->saveAs($filepath);
                 self::marcarCasillaDeOficina($filepath, $estado);
+                self::estamparFirmaDeAprobacion($filepath, $estado);
                 return $filepath;
             }
         } catch (\Exception $e) {
@@ -628,6 +629,95 @@ class WordGenerator
                 $zip->addFromString('word/document.xml', $nuevo);
             }
         }
+        $zip->close();
+    }
+
+    /** Imagen de la firma de quien aprueba. Fuera de public/: no se sirve por web. */
+    private const FIRMA_APROBACION = __DIR__ . '/../config/firmas/aprobacion.png';
+
+    /**
+     * Estampa la firma en la casilla «Name and Signature of Approval / Nombre
+     * y Firma de Aprobación» del F-46.
+     *
+     * Sólo en solicitudes aprobadas: una firma de aprobación sobre una
+     * solicitud pendiente o rechazada diría lo contrario de lo que es. Se
+     * edita el XML del documento ya guardado, igual que con las casillas, y
+     * se localiza la celda por su texto, de modo que sigue valiendo si se
+     * reemplaza la plantilla. Si la plantilla no tiene esa celda (el F-41) o
+     * falta la imagen, no se hace nada.
+     */
+    private static function estamparFirmaDeAprobacion(string $ruta, string $estado): void
+    {
+        if ($estado !== 'approved' || !is_file(self::FIRMA_APROBACION)) {
+            return;
+        }
+
+        $png  = file_get_contents(self::FIRMA_APROBACION);
+        $info = $png === false ? false : @getimagesizefromstring($png);
+        if (!$info || $info[0] < 1 || $info[1] < 1) {
+            return;
+        }
+
+        $zip = new \ZipArchive();
+        if ($zip->open($ruta) !== true) {
+            return;
+        }
+
+        $xml  = $zip->getFromName('word/document.xml');
+        $rels = $zip->getFromName('word/_rels/document.xml.rels');
+        $tipos = $zip->getFromName('[Content_Types].xml');
+        if ($xml === false || $rels === false || $tipos === false) {
+            $zip->close();
+            return;
+        }
+
+        $marca = 'Nombre y Firma de Aprobación';
+        $pos   = strpos($xml, $marca);
+        $fin   = $pos === false ? false : strpos($xml, '</w:p>', $pos);
+        if ($fin === false) {
+            $zip->close();
+            return;
+        }
+        $fin += strlen('</w:p>');
+
+        // Alto fijo de 1,6 cm (576000 EMU); el ancho sale de la proporción.
+        $alto  = 576000;
+        $ancho = (int) round($alto * $info[0] / $info[1]);
+        $rid   = 'rIdFirmaAprobacion';
+
+        $parrafo = '<w:p><w:r><w:drawing>'
+            . '<wp:inline xmlns:wp="http://schemas.openxmlformats.org/drawingml/2006/wordprocessingDrawing" distT="0" distB="0" distL="0" distR="0">'
+            . '<wp:extent cx="' . $ancho . '" cy="' . $alto . '"/>'
+            . '<wp:docPr id="9001" name="Firma de aprobación"/>'
+            . '<a:graphic xmlns:a="http://schemas.openxmlformats.org/drawingml/2006/main">'
+            . '<a:graphicData uri="http://schemas.openxmlformats.org/drawingml/2006/picture">'
+            . '<pic:pic xmlns:pic="http://schemas.openxmlformats.org/drawingml/2006/picture">'
+            . '<pic:nvPicPr><pic:cNvPr id="9001" name="firma_aprobacion.png"/><pic:cNvPicPr/></pic:nvPicPr>'
+            . '<pic:blipFill><a:blip xmlns:r="http://schemas.openxmlformats.org/officeDocument/2006/relationships" r:embed="' . $rid . '"/>'
+            . '<a:stretch><a:fillRect/></a:stretch></pic:blipFill>'
+            . '<pic:spPr><a:xfrm><a:off x="0" y="0"/><a:ext cx="' . $ancho . '" cy="' . $alto . '"/></a:xfrm>'
+            . '<a:prstGeom prst="rect"><a:avLst/></a:prstGeom></pic:spPr>'
+            . '</pic:pic></a:graphicData></a:graphic></wp:inline></w:drawing></w:r></w:p>';
+
+        $xml = substr($xml, 0, $fin) . $parrafo . substr($xml, $fin);
+
+        $rels = str_replace(
+            '</Relationships>',
+            '<Relationship Id="' . $rid . '" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/image" Target="media/firma_aprobacion.png"/></Relationships>',
+            $rels
+        );
+        if (stripos($tipos, 'Extension="png"') === false) {
+            $tipos = str_replace(
+                '</Types>',
+                '<Default Extension="png" ContentType="image/png"/></Types>',
+                $tipos
+            );
+        }
+
+        $zip->addFromString('word/media/firma_aprobacion.png', $png);
+        $zip->addFromString('word/document.xml', $xml);
+        $zip->addFromString('word/_rels/document.xml.rels', $rels);
+        $zip->addFromString('[Content_Types].xml', $tipos);
         $zip->close();
     }
 
