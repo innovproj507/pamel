@@ -225,12 +225,14 @@ class WordGenerator
     /**
      * Casilla marcada y sin marcar de los formularios.
      *
-     * Se usa el mismo símbolo que la plantilla ya trae para el
-     * consentimiento: es el que se sabe que la fuente del documento dibuja
-     * bien, y así todas las casillas del papel se ven iguales.
+     * Son caracteres de Wingdings (U+F0FE y U+F0A8, el rango privado con el
+     * que Word guarda los símbolos de esa fuente), y la plantilla pone esa
+     * fuente en la celda de la casilla. Antes se escribían ☑ y ☐ en Arial,
+     * que no los trae: Word los buscaba en otra fuente y en los equipos que
+     * no la tenían salía un garabato en lugar de la marca.
      */
-    private const MARCA = '☑';
-    private const VACIA = '☐';
+    private const MARCA = "\u{F0FE}";
+    private const VACIA = "\u{F0A8}";
 
     /**
      * Plantilla que corresponde al curso de una solicitud.
